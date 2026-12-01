@@ -1,4 +1,4 @@
-# Income Target Tracker v2.1
+# Income Target Tracker v2.2
 
 Mobile-first, offline-capable Progressive Web App (PWA). All amounts are whole Hungarian forints (HUF). No server, third-party libraries, API keys, or account required.
 
@@ -22,6 +22,8 @@ To update from v1, first export your JSON backup. Replace the old repository fil
 - If a goal misses its deadline, it is flagged. Late funding is possible through manual allocation and recorded as late completion. If a goal has no planned workdays left, the planner warns instead of assigning an impossible target.
 - Extra earnings are allocated to eligible goals up to their balances. Excess funds are recorded as unallocated income and are not automatically carried into a new goal. To use a previous surplus, edit the relevant recorded day's allocation (the goal must be eligible for that date). No earnings can fund two goals simultaneously.
 
+- Delete an individual goal in Goals. Previously earned money stays recorded and its former allocations become unallocated; saved total daily targets remain unchanged. Delete an income entry in Schedule to reverse its allocations and reopen the date. Other saved entries and targets are preserved. Re-record deleted dates in order. Both actions require confirmation; export a backup before permanent deletion.
+
 ## Allocation strategies
 
 The daily target is the sum of each active goal's independent daily saving requirement: remaining balance divided by remaining eligible workdays (weighted for weekends and rest days). Each goal's daily share is rounded up to whole HUF and capped at its remaining balance. Goals are funded simultaneously, not sequentially. Start dates, deadlines and early completion buffers are respected. This is a feasibility plan, not an income guarantee. If past days are pending, the current schedule assumes their planned amounts are earned until they are recorded.
@@ -44,4 +46,4 @@ Dashboard includes goal progress, combined daily targets, next deadline, cumulat
 
 Run `python3 -m http.server 8000` from this folder, then open `http://localhost:8000` on your laptop. Direct file opening does not support service workers. Use HTTPS for installation on a phone.
 
-Run `node test-model.js` for 14 automated calculation and migration tests. `node --check app.js` and `node --check model.js` verify syntax. Browser installation and offline functionality have not been independently verified in this environment (browser navigation is blocked by policy); test on the hosted site before relying on it.
+Run `node test-model.js` for 23 automated calculation and migration tests. `node --check app.js` and `node --check model.js` verify syntax. Browser installation and offline functionality have not been independently verified in this environment (browser navigation is blocked by policy); test on the hosted site before relying on it.
