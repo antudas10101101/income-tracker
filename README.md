@@ -1,4 +1,4 @@
-# Income Target Tracker v2.0
+# Income Target Tracker v2.1
 
 Mobile-first, offline-capable Progressive Web App (PWA). All amounts are whole Hungarian forints (HUF). No server, third-party libraries, API keys, or account required.
 
@@ -24,17 +24,17 @@ To update from v1, first export your JSON backup. Replace the old repository fil
 
 ## Allocation strategies
 
-The plan uses an earliest-effective-deadline-first scheduler with release dates and weighted workdays. It finds the smallest integer base earning pace (daily capacity rounded up according to the workday weight) that can fund all feasible goals by their planned finish dates. It schedules the earliest deadline first and may front-load those goals rather than spreading each one evenly over every day. Actual daily targets can be lower than capacity when less money is due. This is a feasibility plan, not an income guarantee. If past days are pending, the current schedule assumes their planned amounts are earned until they are recorded.
+The daily target is the sum of each active goal's independent daily saving requirement: remaining balance divided by remaining eligible workdays (weighted for weekends and rest days). Each goal's daily share is rounded up to whole HUF and capped at its remaining balance. Goals are funded simultaneously, not sequentially. Start dates, deadlines and early completion buffers are respected. This is a feasibility plan, not an income guarantee. If past days are pending, the current schedule assumes their planned amounts are earned until they are recorded.
 
 Choose how actual income is distributed in Settings:
 
-- **Smart (default):** fulfill the day's planned goal allocations first, then fund eligible goals by earliest effective deadline.
+- **Smart (default):** split a shortfall proportionally across the day's goal shares; when all shares are met, allocate surplus by earliest effective deadline.
 - **Nearest deadline:** prioritize earliest effective deadline first.
 - **Balanced:** allocate proportionally to remaining goal balances, respecting funding caps.
 - **Custom priority:** fund priority 1 first, followed by higher numbers, then deadlines.
 - **Manual:** change proposed allocation amounts before saving; unallocated funds are allowed, double counting and overfunding are rejected.
 
-Example: 240,000 Ft in 30 days, 80,000 Ft in 40 days and 100,000 Ft in 50 days, all starting together with no rest days, equal weights and no buffers. The initial minimum base pace is 8,400 Ft per day (not 12,000 Ft), and the smart plan funds the deadlines in order. Logging less or more than planned automatically adjusts pending targets.
+Example: 240,000 Ft in 30 days, 80,000 Ft in 40 days and 100,000 Ft in 50 days, all starting together with no rest days, equal weights and no buffers. The initial combined daily target is 12,000 Ft (8,000 + 2,000 + 2,000). Each goal is funded concurrently; the target falls as goals are completed. Logging less or more than planned automatically adjusts pending targets.
 
 ## Data and limitations
 

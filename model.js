@@ -19,15 +19,20 @@ function plan(s,first){
  const count=Math.max(1,daysBetween(first,last)+1);if(count>3660)throw Error('Planning horizon exceeds 10 years.');
  const dates=Array.from({length:count},(_,i)=>dateAt(first,i));const ws=dates.map(d=>weight(s,d));
  const impossible=active.filter(g=>!dates.some((d,i)=>ws[i]>0&&d>=g.start&&d<=g.end));
- const jobs=active.filter(g=>!impossible.includes(g)).sort((a,b)=>a.end.localeCompare(b.end)||a.deadline.localeCompare(b.deadline)||a.priority-b.priority||a.id.localeCompare(b.id));
- // Earliest-deadline-first is feasible for preemptible integer allocations with release dates.
- function simulate(base,collect=false){const left=jobs.map(g=>g.left),rows=[];
-  for(let i=0;i<dates.length;i++){const d=dates[i];let cap=Math.ceil(base*ws[i]);let alloc={};for(let j=0;j<jobs.length;j++){let g=jobs[j];if(d>g.end&&left[j]>0&&!collect)return false;if(!cap||!left[j]||d<g.start||d>g.end)continue;let n=Math.min(cap,left[j]);left[j]-=n;cap-=n;if(collect)alloc[g.id]=n;}
-   if(collect)rows.push({date:d,target:sum(Object.values(alloc)),alloc,weight:ws[i]});}
-  return collect?rows:left.every(n=>n===0);
+ const jobs=active.filter(g=>!impossible.includes(g));
+ // Each goal saves independently across its remaining eligible weighted workdays.
+ const rows=dates.map((date,i)=>({date,target:0,alloc:{},weight:ws[i]}));
+ for(const g of jobs){
+  const eligibleDays=dates.map((d,i)=>i).filter(i=>ws[i]>0&&dates[i]>=g.start&&dates[i]<=g.end);
+  let left=g.left,weightLeft=sum(eligibleDays.map(i=>ws[i]));
+  for(const i of eligibleDays){
+   const n=Math.min(left,Math.ceil(left*ws[i]/weightLeft));
+   if(n>0){rows[i].alloc[g.id]=n;rows[i].target+=n;}
+   left-=n;weightLeft-=ws[i];
+  }
  }
- let lo=0,hi=Math.ceil(sum(jobs.map(g=>g.left))/Math.min(1,s.settings.weekend));while(lo<hi){let mid=Math.floor((lo+hi)/2);if(simulate(mid))hi=mid;else lo=mid+1;}
- return {base:lo,rows:simulate(lo,true),impossible:impossible.map(g=>g.id)};
+ const base=rows.reduce((peak,r)=>r.weight?Math.max(peak,Math.ceil(r.target/r.weight)):peak,0);
+ return {base,rows,impossible:impossible.map(g=>g.id)};
 }
 function eligible(s,date,exclude='',manual=false){return s.goals.filter(g=>g.start<=date&&remaining(s,g,exclude)>0&&((g.status==='active'&&(manual||date<=g.deadline))||(exclude&&s.records.find(r=>r.date===exclude)?.alloc[g.id]>0)))}
 function distribute(s,date,cash,quota={},strategy=s.settings.strategy,exclude=''){
@@ -36,7 +41,12 @@ function distribute(s,date,cash,quota={},strategy=s.settings.strategy,exclude=''
  const byDeadline=(x,y)=>effective(x).localeCompare(effective(y))||x.deadline.localeCompare(y.deadline)||x.priority-y.priority||x.id.localeCompare(y.id);
  gs.sort(strategy==='priority'?(x,y)=>x.priority-y.priority||byDeadline(x,y):byDeadline);
  if(strategy==='balanced'){let p=proportional(budget,gs.map(g=>({id:g.id,weight:g.left})));gs.forEach(g=>give(g,p[g.id]));}
- if(strategy==='smart'){gs.forEach(g=>give(g,quota[g.id]||0));}
+ if(strategy==='smart'){
+  const quotas=gs.map(g=>({id:g.id,weight:Math.min(g.left,Math.max(0,quota[g.id]||0))}));
+  const needed=sum(quotas.map(q=>q.weight));
+  if(needed>budget){const p=proportional(budget,quotas);gs.forEach(g=>give(g,p[g.id]));}
+  else gs.forEach(g=>give(g,quotas.find(q=>q.id===g.id).weight));
+ }
  gs.forEach(g=>give(g,budget));return a;
 }
 function checkAlloc(s,date,cash,alloc,exclude=''){if(!alloc||typeof alloc!=='object'||Array.isArray(alloc))throw Error('Invalid allocation.');let gs=eligible(s,date,exclude,true);for(const [id,n] of Object.entries(alloc)){if(!int(n)||n>0&&!gs.some(g=>g.id===id&&n<=remaining(s,g,exclude)))throw Error('Allocation exceeds an eligible goal’s remaining balance.');}if(sum(Object.values(alloc))>cash)throw Error('Allocations exceed available income.');return Object.fromEntries(Object.entries(alloc).filter(([id,n])=>n>0));}
