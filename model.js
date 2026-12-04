@@ -34,6 +34,20 @@ function plan(s,first){
  const base=rows.reduce((peak,r)=>r.weight?Math.max(peak,Math.ceil(r.target/r.weight)):peak,0);
  return {base,rows,impossible:impossible.map(g=>g.id)};
 }
+// Only unrecorded eligible working days count towards an unfinished goal.
+function goalDays(s,g,p){
+ if(!open(s,g))return 0;
+ const end=effective(g);
+ return p.rows.filter(r=>r.weight>0&&r.date>=g.start&&r.date<=end).length;
+}
+function targetSummary(s,p,today){
+ const active=s.goals.filter(g=>open(s,g));
+ const row=p.rows[0];
+ const workdays=p.rows.filter(r=>r.weight>0&&active.some(g=>r.date>=g.start&&r.date<=effective(g))).length;
+ const calendarDays=active.length?p.rows.filter(r=>active.some(g=>r.date>=g.start&&r.date<=g.deadline)).length:0;
+ const saved=s.records.find(r=>r.date===today);
+ return {date:row?.date||null,target:row?.target||0,workdays,calendarDays,savedToday:saved?{target:saved.target,actual:available(s,saved)}:null};
+}
 function eligible(s,date,exclude='',manual=false){return s.goals.filter(g=>g.start<=date&&remaining(s,g,exclude)>0&&((g.status==='active'&&(manual||date<=g.deadline))||(exclude&&s.records.find(r=>r.date===exclude)?.alloc[g.id]>0)))}
 function distribute(s,date,cash,quota={},strategy=s.settings.strategy,exclude=''){
  let gs=eligible(s,date,exclude).map(g=>({...g,left:remaining(s,g,exclude)}));let a={};let budget=Math.min(cash,sum(gs.map(g=>g.left)));
@@ -62,5 +76,5 @@ function valid(s){try{if(!s||s.version!==2||!s.settings||!['gross','net'].includ
  return s.goals.every(g=>funded(s,g.id)<=g.amount);
  }catch{return false}}
 function migrate(old){if(!old||old.version!==1||!Array.isArray(old.history))throw Error('Unknown backup format');let s=newState();s.legacy=old.history;let p=old.current;if(!p)return s;let g={id:'g-migrated',name:p.name,amount:p.goal,start:p.start,deadline:dateAt(p.start,p.days-1),buffer:p.buffer,priority:1,status:'active'};s.goals.push(g);s.settings.mode=p.mode;s.settings.weekend=p.weekend;s.settings.rest=p.rest.filter(i=>i<p.days-p.buffer).map(i=>dateAt(p.start,i));let left=g.amount;for(let [i,r] of p.records.entries()){let n=Math.min(left,available(s,r));left-=n;s.records.push({date:dateAt(p.start,i),gross:r.gross,expenses:r.expenses,hours:r.hours,note:r.note,target:r.target,quota:{[g.id]:r.target},alloc:n?{[g.id]:n}:{}})}return s;}
-const api={dateAt,validDate,daysBetween,sum,newState,effective,weight,available,funded,remaining,open,nextDate,plan,eligible,distribute,checkAlloc,record,edit,deleteGoal,deleteRecord,status,valid,migrate};if(typeof module!=='undefined')module.exports=api;else root.Model=api;
+const api={dateAt,validDate,daysBetween,sum,newState,effective,weight,available,funded,remaining,open,nextDate,plan,goalDays,targetSummary,eligible,distribute,checkAlloc,record,edit,deleteGoal,deleteRecord,status,valid,migrate};if(typeof module!=='undefined')module.exports=api;else root.Model=api;
 })(typeof window!=='undefined'?window:globalThis);
