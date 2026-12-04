@@ -45,4 +45,95 @@ test('all strategies follow smoothed quotas when target is met',()=>{for(let str
 test('smoothing changes do not rewrite history and zero income replans',()=>{let s=state(make('a',40000,20),make('b',30000,30));s.settings.smoothing=100;let r=M.record(s,start,v(0)),snapshot=JSON.stringify(r);let d=M.liveDate(s,start);assert(M.plan(s,d).rows[0].target>2334);s.settings.smoothing=50;assert.equal(JSON.stringify(s.records[0]),snapshot);assert(M.plan(s,d).rows[0].target>M.plan(s,d,100).rows[0].target);assert(M.valid(s));});
 test('old settings and invalid smoothing validation',()=>{let s=state(make('a',100,2));delete s.settings.smoothing;assert(M.valid(s));assert.equal(M.plan(s,start).rows[0].target,50);for(let v of [-1,101,0.5,'50']){s.settings.smoothing=v;assert(!M.valid(s));}s.settings.smoothing=100;assert(M.valid(s));});
 test('infeasible goals do not prevent balancing remaining goals',()=>{let s=state(make('a',100,1),make('b',101,5));s.settings.rest=[start];let p=M.plan(s,start,100);assert.deepEqual(p.impossible,['ga']);assert.equal(total(p,'gb'),101);assert.equal(p.rows[0].target,0);});
+const dec4='2026-12-04',dec5=M.dateAt(dec4,1),dec6=M.dateAt(dec4,2);
+function rentExample(){
+ const s=state(make('Rent',80000,15,{start:dec4}),make('Other',40000,8,{start:dec4}));
+ s.settings.smoothing=50;
+ return s;
+}
+function freshPlan(s,date){
+ const current={...s};
+ delete current.smoothingPlan;
+ return M.plan(current,date);
+}
+test('rent preview, frozen quotas and on-target allocations agree through both deadlines',()=>{
+ let s=rentExample();
+ const preview=M.plan(s,dec4).rows;
+ assert.equal(M.plan(s,dec4,0).rows[0].alloc.gRent,6667);
+ assert.deepEqual(preview[0].alloc,{gRent:3334,gOther:9000});
+ assert.equal(preview[1].target,12333);
+ assert.equal(preview[1].alloc.gRent,3333);
+ for(let i=0;i<preview.length;i++){
+  const row=preview[i];
+  assert.deepEqual(M.plan(s,row.date).rows,preview.slice(i));
+  const r=M.record(s,row.date,v(row.target));
+  assert.equal(r.target,row.target);
+  assert.deepEqual(r.quota,row.alloc);
+  assert.deepEqual(r.alloc,row.alloc);
+  s=JSON.parse(JSON.stringify(s));
+  assert(M.valid(s));
+ }
+ assert.equal(M.funded(s,'gOther','','2026-12-08'),40000);
+ assert.equal(M.funded(s,'gRent','','2026-12-15'),80000);
+});
+test('partial, extra, zero and equal-total redirected income start new schedules',()=>{
+ for(const [cash,split] of [[12000,null],[13000,null],[0,null],[12333,{gRent:4000,gOther:8333}]]){
+  const s=rentExample();
+  M.record(s,dec4,v(12334));
+  const r=M.record(s,dec5,v(cash),split);
+  assert.equal(r.target,12333);
+  assert.deepEqual(M.plan(s,dec6),freshPlan(s,dec6));
+  const next=M.plan(s,dec6).rows;
+  M.record(s,dec6,v(next[0].target));
+  assert.deepEqual(M.plan(s,M.dateAt(dec6,1)).rows,next.slice(1));
+ }
+});
+test('replay skips only elapsed dates with no planned income',()=>{
+ for(const logRest of [false,true]){
+  const s=rentExample();s.settings.rest=[dec5];s.settings.weekend=1.5;
+  const preview=M.plan(s,dec4).rows;
+  M.record(s,dec4,v(preview[0].target));
+  if(logRest)M.record(s,dec5,v(0));
+  assert.deepEqual(M.plan(s,dec6).rows,preview.slice(2));
+ }
+ const s=rentExample();
+ M.record(s,dec4,v(12334));
+ assert.deepEqual(M.plan(s,dec6),freshPlan(s,dec6));
+});
+test('edits, backfills and deletions recompute the plan and retain unrelated history',()=>{
+ for(const mutate of [
+  s=>M.edit(s,dec4,v(0),{}),s=>M.deleteRecord(s,dec4),s=>M.deleteGoal(s,'gOther'),
+  s=>M.record(s,M.dateAt(dec4,-1),v(100),null,dec6)
+ ]){
+  const s=rentExample();
+  M.record(s,dec4,v(12334));M.record(s,dec5,v(12333));
+  mutate(s);
+  assert.deepEqual(M.plan(s,dec6),freshPlan(s,dec6));
+  assert.equal(s.records.find(r=>r.date===dec5).target,12333);
+  assert(M.valid(s));
+ }
+});
+test('goal and setting changes rebuild from outstanding balances',()=>{
+ for(const mutate of [
+  s=>s.settings.smoothing=75,s=>s.settings.weekend=2,s=>s.settings.rest.push(dec6),
+  s=>s.goals[0].deadline=M.dateAt(dec4,14),s=>s.goals[0].status='paused',
+  s=>s.goals.push(make('New',5555,15,{start:dec5}))
+ ]){
+  const s=rentExample();M.record(s,dec4,v(12334));
+  const r=JSON.stringify(s.records);mutate(s);
+  assert.deepEqual(M.plan(s,dec5),freshPlan(s,dec5));
+  assert.equal(JSON.stringify(s.records),r);
+ }
+});
+test('older backups start fresh and untrusted replay metadata cannot change balances',()=>{
+ const s=rentExample();M.record(s,dec4,v(12334));
+ const copy=JSON.parse(JSON.stringify(s));
+ delete copy.smoothingPlan;
+ assert(M.valid(copy));
+ assert.equal(M.plan(copy,dec5).rows[0].alloc.gRent,3485);
+ s.records[0].alloc={gRent:4000,gOther:8334};
+ assert(M.valid(s));
+ assert.deepEqual(M.plan(s,dec5),freshPlan(s,dec5));
+ s.smoothingPlan.start='bad';assert(!M.valid(s));
+});
 console.log(`${count} tests passed`);
