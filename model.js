@@ -12,12 +12,19 @@ function funded(s,id,exclude='',until='9999-12-31'){return sum(s.records.filter(
 const remaining=(s,g,exclude='')=>Math.max(0,g.amount-funded(s,g.id,exclude));
 const open=(s,g)=>g.status==='active'&&remaining(s,g)>0;
 function nextDate(s,today){let starts=s.goals.filter(g=>open(s,g)).map(g=>g.start).sort();let last=s.records.at(-1)?.date;let pending=[...(s.deletedDates||[])].sort()[0];let n=last?dateAt(last,1):starts[0]||today;if(last&&starts.length&&starts[0]>n)n=starts[0];if(pending&&(!starts.length||pending<n))return pending;return n;}
+// The live plan starts today (or the next unrecorded date), never in the past.
+function liveDate(s,today){
+ const recorded=new Set(s.records.map(r=>r.date));
+ let d=today;
+ while(recorded.has(d))d=dateAt(d,1);
+ return d;
+}
 function proportional(total,items){let w=sum(items.map(x=>x.weight)),p=0,old=0;return Object.fromEntries(items.map(x=>{p+=x.weight;let v=w?Math.floor(total*p/w):0;let a=v-old;old=v;return [x.id,a]}))}
 function plan(s,first){
  const active=s.goals.filter(g=>open(s,g)).map(g=>({...g,left:remaining(s,g),end:effective(g)}));
  const last=[first,...active.map(g=>g.deadline),...(s.deletedDates||[])].sort().at(-1);
  const count=Math.max(1,daysBetween(first,last)+1);if(count>3660)throw Error('Planning horizon exceeds 10 years.');
- const lastRecorded=s.records.at(-1)?.date||'';const pending=new Set(s.deletedDates||[]);const dates=Array.from({length:count},(_,i)=>dateAt(first,i)).filter(d=>d>lastRecorded||pending.has(d));const ws=dates.map(d=>weight(s,d));
+ const recorded=new Set(s.records.map(r=>r.date));const dates=Array.from({length:count},(_,i)=>dateAt(first,i)).filter(d=>!recorded.has(d));const ws=dates.map(d=>weight(s,d));
  const impossible=active.filter(g=>!dates.some((d,i)=>ws[i]>0&&d>=g.start&&d<=g.end));
  const jobs=active.filter(g=>!impossible.includes(g));
  // Each goal saves independently across its remaining eligible weighted workdays.
@@ -76,5 +83,5 @@ function valid(s){try{if(!s||s.version!==2||!s.settings||!['gross','net'].includ
  return s.goals.every(g=>funded(s,g.id)<=g.amount);
  }catch{return false}}
 function migrate(old){if(!old||old.version!==1||!Array.isArray(old.history))throw Error('Unknown backup format');let s=newState();s.legacy=old.history;let p=old.current;if(!p)return s;let g={id:'g-migrated',name:p.name,amount:p.goal,start:p.start,deadline:dateAt(p.start,p.days-1),buffer:p.buffer,priority:1,status:'active'};s.goals.push(g);s.settings.mode=p.mode;s.settings.weekend=p.weekend;s.settings.rest=p.rest.filter(i=>i<p.days-p.buffer).map(i=>dateAt(p.start,i));let left=g.amount;for(let [i,r] of p.records.entries()){let n=Math.min(left,available(s,r));left-=n;s.records.push({date:dateAt(p.start,i),gross:r.gross,expenses:r.expenses,hours:r.hours,note:r.note,target:r.target,quota:{[g.id]:r.target},alloc:n?{[g.id]:n}:{}})}return s;}
-const api={dateAt,validDate,daysBetween,sum,newState,effective,weight,available,funded,remaining,open,nextDate,plan,goalDays,targetSummary,eligible,distribute,checkAlloc,record,edit,deleteGoal,deleteRecord,status,valid,migrate};if(typeof module!=='undefined')module.exports=api;else root.Model=api;
+const api={dateAt,validDate,daysBetween,sum,newState,effective,weight,available,funded,remaining,open,nextDate,liveDate,plan,goalDays,targetSummary,eligible,distribute,checkAlloc,record,edit,deleteGoal,deleteRecord,status,valid,migrate};if(typeof module!=='undefined')module.exports=api;else root.Model=api;
 })(typeof window!=='undefined'?window:globalThis);

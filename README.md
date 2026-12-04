@@ -1,4 +1,4 @@
-# Income Target Tracker v2.3
+# Income Target Tracker v2.4
 
 Mobile-first, offline-capable Progressive Web App (PWA). All amounts are whole Hungarian forints (HUF). No server, third-party libraries, API keys, or account required.
 
@@ -16,19 +16,19 @@ To update from v1, first export your JSON backup. Replace the old repository fil
 
 - Add each goal separately with name, amount, inclusive start date, deadline, priority and optional early-finish buffer. Add up to 200 goals including archived goals; each goal can span up to 731 calendar days and the combined pending planning horizon is limited to 10 years.
 - Set gross or net income basis before the first daily entry. Net available income is floored at zero when expenses exceed gross earnings; losses remain visible in the net-income statistics. The mode cannot change after recording begins.
-- Enter each day's gross income, expenses, hours and optional note once. Review the proposed distribution and edit allocations if desired. Completed daily targets and planned per-goal allocations stay frozen; editing actuals changes only the edited day's allocation and recalculates pending targets. Record missing days in order, entering zero when appropriate. No future income entries are permitted.
+- Enter each day's gross income, expenses, hours and optional note once. Review the proposed distribution and edit allocations if desired. Completed daily targets and planned per-goal allocations stay frozen; editing actuals changes only the edited day's allocation and recalculates pending targets. Record income for today or any earlier unrecorded date using Schedule. Missing past days are excluded from remaining earning days; entering actual past earnings later reduces the outstanding balances. No future income entries are permitted.
 - The Schedule tab shows daily planned allocations, actuals, variances, and rest-day controls. Weekend weights and rest days affect all pending goals. Goal-specific buffers reserve days before the legal/user-entered deadline.
 - Pause or archive goals to exclude them from new automatic planning. Resume/restore them when needed. Archived records remain available. Edit a goal's amount or deadline; its amount cannot fall below funds already allocated. Goal deadline edits can change the displayed on-time status.
 - If a goal misses its deadline, it is flagged. Late funding is possible through manual allocation and recorded as late completion. If a goal has no planned workdays left, the planner warns instead of assigning an impossible target.
 - Extra earnings are allocated to eligible goals up to their balances. Excess funds are recorded as unallocated income and are not automatically carried into a new goal. To use a previous surplus, edit the relevant recorded day's allocation (the goal must be eligible for that date). No earnings can fund two goals simultaneously.
 
-- Delete an individual goal in Goals. Previously earned money stays recorded and its former allocations become unallocated; saved total daily targets remain unchanged. Delete an income entry in Schedule to reverse its allocations and reopen the date. Other saved entries and targets are preserved. Re-record deleted dates in order. Both actions require confirmation; export a backup before permanent deletion.
+- Delete an individual goal in Goals. Previously earned money stays recorded and its former allocations become unallocated; saved total daily targets remain unchanged. Delete an income entry in Schedule to reverse its allocations and reopen the date. Other saved entries and targets are preserved. Re-record deleted dates using the date field in Schedule. Both actions require confirmation; export a backup before permanent deletion.
 
-The dashboard's Current daily target always refers to the next unrecorded date, shown alongside it. Recording zero income counts as completing that date and recalculates all pending daily targets, per-goal workdays, balances, progress and forecasts. Today's saved target remains separately visible if today has already been recorded. Earlier missing dates must still be recorded in order, as zero if nothing was earned.
+The dashboard's Current daily target is based on today or the next unrecorded date after today, never an old missing date. New goals default to that date. Recording any income including zero, editing or deleting a record, and changing goals immediately recalculates the live plan, remaining workdays, balances, progress and forecasts. Today's saved target is separately visible. Past dates may be entered via Schedule without altering other saved targets.
 
 ## Allocation strategies
 
-The daily target is the sum of each active goal's independent daily saving requirement: remaining balance divided by remaining eligible workdays (weighted for weekends and rest days). Each goal's daily share is rounded up to whole HUF and capped at its remaining balance. Goals are funded simultaneously, not sequentially. Start dates, deadlines and early completion buffers are respected. This is a feasibility plan, not an income guarantee. If past days are pending, the current schedule assumes their planned amounts are earned until they are recorded.
+The daily target is the sum of each active goal's independent daily saving requirement: remaining balance divided by remaining eligible workdays (weighted for weekends and rest days). Each goal's daily share is rounded up to whole HUF and capped at its remaining balance. Goals are funded simultaneously, not sequentially. Start dates, deadlines and early completion buffers are respected. This is a feasibility plan, not an income guarantee. Past unrecorded days are not counted as remaining workdays and no earnings are assumed for them. Goals with future start dates are included only from their start date; the goal cards show their next scheduled contribution.
 
 Choose how actual income is distributed in Settings:
 
@@ -48,4 +48,4 @@ Dashboard includes goal progress, combined daily targets, next deadline, cumulat
 
 Run `python3 -m http.server 8000` from this folder, then open `http://localhost:8000` on your laptop. Direct file opening does not support service workers. Use HTTPS for installation on a phone.
 
-Run `node test-model.js` for 28 automated calculation and migration tests. `node --check app.js` and `node --check model.js` verify syntax. Browser installation and offline functionality have not been independently verified in this environment (browser navigation is blocked by policy); test on the hosted site before relying on it.
+Run `node test-model.js` for 34 automated calculation and migration tests. `node --check app.js` and `node --check model.js` verify syntax. Browser installation and offline functionality have not been independently verified in this environment (browser navigation is blocked by policy); test on the hosted site before relying on it.
