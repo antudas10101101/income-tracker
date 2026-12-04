@@ -4,7 +4,7 @@ const dateAt=(d,n)=>{const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate(
 const validDate=d=>{try{return typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&dateAt(d,0)===d}catch{return false}};
 const daysBetween=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/86400000);
 const sum=a=>a.reduce((x,y)=>x+y,0);const int=(x,min=0,max=1e12)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
-const newState=()=>({version:2,settings:{mode:'gross',weekend:1,strategy:'smart',rest:[],maxDaily:0},goals:[],records:[],legacy:[],deletedDates:[]});
+const newState=()=>({version:2,settings:{mode:'gross',weekend:1,strategy:'smart',smoothing:0,rest:[],maxDaily:0},goals:[],records:[],legacy:[],deletedDates:[]});
 const effective=g=>dateAt(g.deadline,-g.buffer);
 const weight=(s,d)=>s.settings.rest.includes(d)?0:[0,6].includes(new Date(d+'T12:00:00Z').getUTCDay())?s.settings.weekend:1;
 const available=(s,r)=>Math.max(0,r.gross-(s.settings.mode==='net'?r.expenses:0));
@@ -20,7 +20,55 @@ function liveDate(s,today){
  return d;
 }
 function proportional(total,items){let w=sum(items.map(x=>x.weight)),p=0,old=0;return Object.fromEntries(items.map(x=>{p+=x.weight;let v=w?Math.floor(total*p/w):0;let a=v-old;old=v;return [x.id,a]}))}
-function plan(s,first){
+// Minimum-peak, weighted EDF schedule. Select the most constrained interval,
+// schedule its jobs at constant weighted pace, then remove it and repeat.
+// This also levels the remaining tail rather than finishing all goals early.
+function balancedRows(rows,jobs){
+ const out=rows.map(r=>({...r,target:0,alloc:{}}));
+ let free=rows.map((r,i)=>i).filter(i=>rows[i].weight>0), pending=[...jobs];
+ const lower=(date,upper=false)=>{let l=0,h=free.length;while(l<h){let m=(l+h)>>1;if(rows[free[m]].date<date||(upper&&rows[free[m]].date===date))l=m+1;else h=m;}return l;};
+ const order=(a,b)=>a.end.localeCompare(b.end)||a.priority-b.priority||a.id.localeCompare(b.id);
+ while(pending.length){
+  const spans=pending.map(g=>({g,a:lower(g.start),b:lower(g.end,true)-1}));
+  if(spans.some(x=>x.a>x.b))throw Error('No eligible workday in balanced plan.');
+  const starts=[...new Set(spans.map(x=>x.a))].sort((a,b)=>a-b), ends=[...new Set(spans.map(x=>x.b))].sort((a,b)=>a-b);
+  const prefix=[0];for(const i of free)prefix.push(prefix.at(-1)+rows[i].weight);
+  let best=-1,L=0,R=0,total=0;
+  for(const l of starts){
+   const at=new Map();for(const x of spans)if(x.a>=l)at.set(x.b,(at.get(x.b)||0)+x.g.left);
+   let demand=0;for(const r of ends){demand+=at.get(r)||0;if(r<l||!demand)continue;const density=demand/(prefix[r+1]-prefix[l]);if(density>best){best=density;L=l;R=r;total=demand;}}
+  }
+  const group=spans.filter(x=>x.a>=L&&x.b<=R).map(x=>x.g).sort(order);
+  if(!group.length)throw Error('Unable to balance plan.');
+  const left=group.map(g=>g.left), amount=total;let used=0;
+  for(let k=L;k<=R;k++){
+   const i=free[k],d=rows[i].date;let cap=k===R?Math.max(0,amount-used):best*rows[i].weight;
+   for(let j=0;j<group.length;j++){const g=group[j];if(d<g.start||d>g.end||left[j]<=0||cap<=0)continue;const n=Math.min(left[j],cap);out[i].alloc[g.id]=n;left[j]-=n;cap-=n;used+=n;}
+  }
+  // Floating-point residuals only; assign them within the job's own window.
+  for(let j=0;j<group.length;j++){if(left[j]>0.0001)throw Error('Balanced plan did not meet a deadline.');if(left[j]>0){let k=R;while(k>=L&&rows[free[k]].date>group[j].end)k--;const r=out[free[k]];r.alloc[group[j].id]=(r.alloc[group[j].id]||0)+left[j];}}
+  const ids=new Set(group.map(g=>g.id));pending=pending.filter(g=>!ids.has(g.id));free.splice(L,R-L+1);
+ }
+ return out;
+}
+// Blend complete feasible schedules per goal; cumulative integer rounding
+// keeps every amount exact and preserves all start dates and deadlines.
+function blendRows(early,balanced,jobs,smoothing){
+ const q=smoothing/100, out=early.map(r=>({...r,target:0,alloc:{}}));
+ for(const g of jobs){
+  let cumulative=0,allocated=0,last=-1;
+  for(let i=0;i<early.length;i++)if((early[i].alloc[g.id]||0)>0||(balanced[i].alloc[g.id]||0)>0)last=i;
+  for(let i=0;i<=last;i++){
+   const a=early[i].alloc[g.id]||0,b=balanced[i].alloc[g.id]||0,n=(1-q)*a+q*b;
+   if(!n&&i!==last)continue;
+   cumulative+=n;
+   const next=i===last?g.left:Math.min(g.left,Math.max(allocated,Math.ceil(cumulative-0.0001)));
+   const delta=next-allocated;if(delta>0){out[i].alloc[g.id]=delta;out[i].target+=delta;}allocated=next;
+  }
+ }
+ return out;
+}
+function plan(s,first,smoothing=s.settings.smoothing??0){
  const active=s.goals.filter(g=>open(s,g)).map(g=>({...g,left:remaining(s,g),end:effective(g)}));
  const last=[first,...active.map(g=>g.deadline),...(s.deletedDates||[])].sort().at(-1);
  const count=Math.max(1,daysBetween(first,last)+1);if(count>3660)throw Error('Planning horizon exceeds 10 years.');
@@ -28,7 +76,7 @@ function plan(s,first){
  const impossible=active.filter(g=>!dates.some((d,i)=>ws[i]>0&&d>=g.start&&d<=g.end));
  const jobs=active.filter(g=>!impossible.includes(g));
  // Each goal saves independently across its remaining eligible weighted workdays.
- const rows=dates.map((date,i)=>({date,target:0,alloc:{},weight:ws[i]}));
+ let rows=dates.map((date,i)=>({date,target:0,alloc:{},weight:ws[i]}));
  for(const g of jobs){
   const eligibleDays=dates.map((d,i)=>i).filter(i=>ws[i]>0&&dates[i]>=g.start&&dates[i]<=g.end);
   let left=g.left,weightLeft=sum(eligibleDays.map(i=>ws[i]));
@@ -38,6 +86,7 @@ function plan(s,first){
    left-=n;weightLeft-=ws[i];
   }
  }
+ if(smoothing>0&&jobs.length)rows=blendRows(rows,balancedRows(rows,jobs),jobs,smoothing);
  const base=rows.reduce((peak,r)=>r.weight?Math.max(peak,Math.ceil(r.target/r.weight)):peak,0);
  return {base,rows,impossible:impossible.map(g=>g.id)};
 }
@@ -55,14 +104,23 @@ function targetSummary(s,p,today){
  const saved=s.records.find(r=>r.date===today);
  return {date:row?.date||null,target:row?.target||0,workdays,calendarDays,savedToday:saved?{target:saved.target,actual:available(s,saved)}:null};
 }
+function planStats(p){
+ const earning=p.rows.filter(r=>r.target>0),first=earning[0]||null,last=earning.at(-1)||null;
+ return {first,last,peak:earning.reduce((m,r)=>Math.max(m,r.target),0),min:earning.length?earning.reduce((m,r)=>Math.min(m,r.target),Infinity):0,total:sum(earning.map(r=>r.target))};
+}
 function eligible(s,date,exclude='',manual=false){return s.goals.filter(g=>g.start<=date&&remaining(s,g,exclude)>0&&((g.status==='active'&&(manual||date<=g.deadline))||(exclude&&s.records.find(r=>r.date===exclude)?.alloc[g.id]>0)))}
 function distribute(s,date,cash,quota={},strategy=s.settings.strategy,exclude=''){
  let gs=eligible(s,date,exclude).map(g=>({...g,left:remaining(s,g,exclude)}));let a={};let budget=Math.min(cash,sum(gs.map(g=>g.left)));
  const give=(g,n)=>{let v=Math.min(budget,g.left-(a[g.id]||0),Math.max(0,n));if(v>0){a[g.id]=(a[g.id]||0)+v;budget-=v;}};
  const byDeadline=(x,y)=>effective(x).localeCompare(effective(y))||x.deadline.localeCompare(y.deadline)||x.priority-y.priority||x.id.localeCompare(y.id);
  gs.sort(strategy==='priority'?(x,y)=>x.priority-y.priority||byDeadline(x,y):byDeadline);
- if(strategy==='balanced'){let p=proportional(budget,gs.map(g=>({id:g.id,weight:g.left})));gs.forEach(g=>give(g,p[g.id]));}
- if(strategy==='smart'){
+ const smoothed=(s.settings.smoothing??0)>0;
+ if(smoothed){
+  // Meet the planned quotas first, with earlier deadlines first on a shortfall.
+  [...gs].sort(byDeadline).forEach(g=>give(g,quota[g.id]||0));
+ }
+ if(strategy==='balanced'){let p=proportional(budget,gs.map(g=>({id:g.id,weight:g.left-(a[g.id]||0)})));gs.forEach(g=>give(g,p[g.id]));}
+ if(strategy==='smart'&&!smoothed){
   const quotas=gs.map(g=>({id:g.id,weight:Math.min(g.left,Math.max(0,quota[g.id]||0))}));
   const needed=sum(quotas.map(q=>q.weight));
   if(needed>budget){const p=proportional(budget,quotas);gs.forEach(g=>give(g,p[g.id]));}
@@ -76,12 +134,12 @@ function edit(s,date,values,alloc){let i=s.records.findIndex(r=>r.date===date);i
 function deleteGoal(s,id){if(!s.goals.some(g=>g.id===id))throw Error('Goal not found.');s.goals=s.goals.filter(g=>g.id!==id);for(const r of s.records){delete r.alloc[id];delete r.quota[id];}}
 function deleteRecord(s,date){if(!s.records.some(r=>r.date===date))throw Error('Record not found.');s.records=s.records.filter(r=>r.date!==date);s.deletedDates=[...new Set([...(s.deletedDates||[]),date])].sort();}
 function status(s,g,today){let left=remaining(s,g),onTime=funded(s,g.id,'',g.deadline)>=g.amount;if(!left)return onTime?'Completed on time':'Completed late';if(g.status==='archived')return 'Archived';if(g.status==='paused')return 'Paused';if(today>g.deadline||s.records.at(-1)?.date>=g.deadline)return 'Deadline missed';if(today>effective(g))return 'Buffer missed';return today<g.start?'Upcoming':'In progress';}
-function valid(s){try{if(!s||s.version!==2||!s.settings||!['gross','net'].includes(s.settings.mode)||!['smart','deadline','balanced','priority'].includes(s.settings.strategy)||!Number.isFinite(s.settings.weekend)||s.settings.weekend<.25||s.settings.weekend>4||!int(s.settings.maxDaily)||!Array.isArray(s.settings.rest)||!s.settings.rest.every(validDate)||!Array.isArray(s.goals)||s.goals.length>200||!Array.isArray(s.records)||!Array.isArray(s.legacy)||s.legacy.some(p=>!p||typeof p!=='object'||typeof p.name!=='string'))return false;
+function valid(s){try{if(!s||s.version!==2||!s.settings||!['gross','net'].includes(s.settings.mode)||!['smart','deadline','balanced','priority'].includes(s.settings.strategy)||!Number.isFinite(s.settings.weekend)||s.settings.weekend<.25||s.settings.weekend>4||!int(s.settings.maxDaily)||(s.settings.smoothing!==undefined&&!int(s.settings.smoothing,0,100))||!Array.isArray(s.settings.rest)||!s.settings.rest.every(validDate)||!Array.isArray(s.goals)||s.goals.length>200||!Array.isArray(s.records)||!Array.isArray(s.legacy)||s.legacy.some(p=>!p||typeof p!=='object'||typeof p.name!=='string'))return false;
  let ids=new Set();for(let g of s.goals){if(!g||typeof g.id!=='string'||!/^g[\w-]{1,80}$/.test(g.id)||ids.has(g.id)||typeof g.name!=='string'||!g.name.trim()||g.name.length>80||!int(g.amount,1,1e9)||!validDate(g.start)||!validDate(g.deadline)||daysBetween(g.start,g.deadline)<0||daysBetween(g.start,g.deadline)>730||!int(g.buffer,0,daysBetween(g.start,g.deadline))||!int(g.priority,1,10)||!['active','paused','archived'].includes(g.status))return false;ids.add(g.id)}
  if(s.deletedDates!==undefined&&(!Array.isArray(s.deletedDates)||!s.deletedDates.every(validDate)||new Set(s.deletedDates).size!==s.deletedDates.length||s.deletedDates.some(d=>s.records.some(r=>r.date===d))))return false;
  let prev='';for(let r of s.records){if(!r||!validDate(r.date)||r.date<=prev||!int(r.gross,0,1e9)||!int(r.expenses,0,1e9)||!Number.isFinite(r.hours)||r.hours<0||r.hours>24||typeof r.note!=='string'||r.note.length>200||!int(r.target)||!r.alloc||!r.quota||[r.alloc,r.quota].some(o=>typeof o!=='object'||Array.isArray(o)||Object.entries(o).some(([id,n])=>!ids.has(id)||!int(n)))||sum(Object.values(r.alloc))>available(s,r)||sum(Object.values(r.quota))>r.target)return false;prev=r.date}
  return s.goals.every(g=>funded(s,g.id)<=g.amount);
  }catch{return false}}
 function migrate(old){if(!old||old.version!==1||!Array.isArray(old.history))throw Error('Unknown backup format');let s=newState();s.legacy=old.history;let p=old.current;if(!p)return s;let g={id:'g-migrated',name:p.name,amount:p.goal,start:p.start,deadline:dateAt(p.start,p.days-1),buffer:p.buffer,priority:1,status:'active'};s.goals.push(g);s.settings.mode=p.mode;s.settings.weekend=p.weekend;s.settings.rest=p.rest.filter(i=>i<p.days-p.buffer).map(i=>dateAt(p.start,i));let left=g.amount;for(let [i,r] of p.records.entries()){let n=Math.min(left,available(s,r));left-=n;s.records.push({date:dateAt(p.start,i),gross:r.gross,expenses:r.expenses,hours:r.hours,note:r.note,target:r.target,quota:{[g.id]:r.target},alloc:n?{[g.id]:n}:{}})}return s;}
-const api={dateAt,validDate,daysBetween,sum,newState,effective,weight,available,funded,remaining,open,nextDate,liveDate,plan,goalDays,targetSummary,eligible,distribute,checkAlloc,record,edit,deleteGoal,deleteRecord,status,valid,migrate};if(typeof module!=='undefined')module.exports=api;else root.Model=api;
+const api={dateAt,validDate,daysBetween,sum,newState,effective,weight,available,funded,remaining,open,nextDate,liveDate,plan,goalDays,targetSummary,planStats,eligible,distribute,checkAlloc,record,edit,deleteGoal,deleteRecord,status,valid,migrate};if(typeof module!=='undefined')module.exports=api;else root.Model=api;
 })(typeof window!=='undefined'?window:globalThis);

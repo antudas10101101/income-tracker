@@ -1,4 +1,4 @@
-# Income Target Tracker v2.4
+# Income Target Tracker v2.5
 
 Mobile-first, offline-capable Progressive Web App (PWA). All amounts are whole Hungarian forints (HUF). No server, third-party libraries, API keys, or account required.
 
@@ -26,9 +26,19 @@ To update from v1, first export your JSON backup. Replace the old repository fil
 
 The dashboard's Current daily target is based on today or the next unrecorded date after today, never an old missing date. New goals default to that date. Recording any income including zero, editing or deleting a record, and changing goals immediately recalculates the live plan, remaining workdays, balances, progress and forecasts. Today's saved target is separately visible. Past dates may be entered via Schedule without altering other saved targets.
 
+## Target smoothing
+
+Use the dashboard slider from 0% (independent early saving) to 100% (deadline-aware balanced earning schedule). The default is 0%, including older backups with no smoothing field. Moving the slider saves the percentage and recalculates the entire pending schedule immediately without touching historical targets or allocations.
+
+The planner computes two feasible schedules: the original per-goal daily shares and a weighted minimum-peak balanced plan using critical intervals and earliest-deadline-first allocation. It blends the per-goal schedules according to the percentage, rounds cumulative allocations to whole HUF, and preserves each goal's total and eligible start/deadline window. Future start dates, rest days, weekend weights and early finish buffers may cause unavoidable changes in targets even at 100%.
+
+Example: 40,000 Ft in 20 days and 30,000 Ft in 30 days. At 0% the daily targets are 3,000 then 1,000 Ft; 50% gives approximately 2,667 then 1,667 Ft; 75% gives approximately 2,500 then 2,000 Ft; 100% gives approximately 2,333–2,334 Ft daily. The preview shows first and final positive targets, their difference, peak, minimum and total planned income, and a comparison graph against 0%. It assumes the displayed plan is met; targets are recalculated as real income is recorded.
+
+With smoothing above 0%, all automatic allocation strategies fund the planned shares first, using earliest deadlines first if income is insufficient. Surplus is allocated using the selected strategy. Manual overrides can change feasibility; actual income shortfalls can make deadlines harder to meet.
+
 ## Allocation strategies
 
-The daily target is the sum of each active goal's independent daily saving requirement: remaining balance divided by remaining eligible workdays (weighted for weekends and rest days). Each goal's daily share is rounded up to whole HUF and capped at its remaining balance. Goals are funded simultaneously, not sequentially. Start dates, deadlines and early completion buffers are respected. This is a feasibility plan, not an income guarantee. Past unrecorded days are not counted as remaining workdays and no earnings are assumed for them. Goals with future start dates are included only from their start date; the goal cards show their next scheduled contribution.
+At 0% smoothing, the daily target is the sum of each active goal's independent daily saving requirement: remaining balance divided by remaining eligible workdays (weighted for weekends and rest days). Each goal's daily share is rounded up to whole HUF and capped at its remaining balance. Goals are funded simultaneously, not sequentially. Start dates, deadlines and early completion buffers are respected. This is a feasibility plan, not an income guarantee. Past unrecorded days are not counted as remaining workdays and no earnings are assumed for them. Goals with future start dates are included only from their start date; the goal cards show their next scheduled contribution.
 
 Choose how actual income is distributed in Settings:
 
@@ -48,4 +58,4 @@ Dashboard includes goal progress, combined daily targets, next deadline, cumulat
 
 Run `python3 -m http.server 8000` from this folder, then open `http://localhost:8000` on your laptop. Direct file opening does not support service workers. Use HTTPS for installation on a phone.
 
-Run `node test-model.js` for 34 automated calculation and migration tests. `node --check app.js` and `node --check model.js` verify syntax. Browser installation and offline functionality have not been independently verified in this environment (browser navigation is blocked by policy); test on the hosted site before relying on it.
+Run `node test-model.js` for 42 automated calculation and migration tests. `node --check app.js` and `node --check model.js` verify syntax. Browser installation and offline functionality have not been independently verified in this environment (browser navigation is blocked by policy); test on the hosted site before relying on it.
