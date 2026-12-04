@@ -1,4 +1,4 @@
-# Income Target Tracker v2.5
+# Income Target Tracker v2.6
 
 Mobile-first, offline-capable Progressive Web App (PWA). All amounts are whole Hungarian forints (HUF). No server, third-party libraries, API keys, or account required.
 
@@ -32,7 +32,9 @@ Use the dashboard slider from 0% (independent early saving) to 100% (deadline-aw
 
 The planner computes two feasible schedules: the original per-goal daily shares and a weighted minimum-peak balanced plan using critical intervals and earliest-deadline-first allocation. It blends the per-goal schedules according to the percentage, rounds cumulative allocations to whole HUF, and preserves each goal's total and eligible start/deadline window. Future start dates, rest days, weekend weights and early finish buffers may cause unavoidable changes in targets even at 100%.
 
-Example: 40,000 Ft in 20 days and 30,000 Ft in 30 days. At 0% the daily targets are 3,000 then 1,000 Ft; 50% gives approximately 2,667 then 1,667 Ft; 75% gives approximately 2,500 then 2,000 Ft; 100% gives approximately 2,333–2,334 Ft daily. The preview shows first and final positive targets, their difference, peak, minimum and total planned income, and a comparison graph against 0%. It assumes the displayed plan is met; targets are recalculated as real income is recorded.
+Example: 40,000 Ft in 20 days and 30,000 Ft in 30 days. At 0% the daily targets are 3,000 then 1,000 Ft; 50% gives approximately 2,667 then 1,667 Ft; 75% gives approximately 2,500 then 2,000 Ft; 100% gives approximately 2,333–2,334 Ft daily. The preview shows first and final positive targets, their difference, peak, minimum and total planned income, and a comparison graph against 0%. The preview assumes you follow each goal’s planned share. When you do, the following dates keep their previewed amounts, including after closing and reopening the app. A shortfall, additional money allocated to a goal, a different manual split, a missed earning day, or a change to the plan recalculates future targets from the remaining balances.
+
+With smoothing on, each active goal shows its planned amount for the displayed date alongside its independent daily pace at 0% smoothing. For example, with equal weights on 4 December, 80,000 Ft for rent due 15 December and 40,000 Ft due 8 December give a 50% smoothed daily target of 12,334 Ft. Rent’s share is 3,334 Ft and its independent pace is 6,667 Ft. Recording the planned split leaves 12,333 Ft on 5 December, including 3,333 Ft for rent.
 
 With smoothing above 0%, all automatic allocation strategies fund the planned shares first, using earliest deadlines first if income is insufficient. Surplus is allocated using the selected strategy. Manual overrides can change feasibility; actual income shortfalls can make deadlines harder to meet.
 
@@ -58,4 +60,6 @@ Dashboard includes goal progress, combined daily targets, next deadline, cumulat
 
 Run `python3 -m http.server 8000` from this folder, then open `http://localhost:8000` on your laptop. Direct file opening does not support service workers. Use HTTPS for installation on a phone.
 
-Run `node test-model.js` for 42 automated calculation and migration tests. `node --check app.js` and `node --check model.js` verify syntax. Browser installation and offline functionality have not been independently verified in this environment (browser navigation is blocked by policy); test on the hosted site before relying on it.
+Run `node test-model.js` for the calculation and migration suite. Run `node --check model.js`, `node --check app.js`, and `node --check sw.js` for syntax checks.
+
+The mobile-browser regression runs with `python3 test-browser.py` using Python Playwright and its Chromium browser. Set `CHROMIUM_PATH` to use an existing Chromium executable. The test starts its own local server and uses a disposable browser profile with synthetic goals.
